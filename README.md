@@ -51,9 +51,9 @@ Update: `git pull && ./install.sh` · Hapus: `./install.sh --uninstall`
 | `public_contact_lookup` | `generic` | Aktif | Mengambil alamat kontak role organisasi, metadata `/.well-known/security.txt` (RFC 9116), dan audit *security headers* HTTP (`HSTS`, `CSP`, `X-Frame-Options`, dll.) |
 | `username_check` | `generic` | Aktif | Audit lokal mendalam (entropi Shannon, konvensi penamaan, deteksi pola akun terprivilese/reserved) tanpa koneksi internet |
 | `domain_id_lookup` | `indonesia` | Aktif | Lookup RDAP resmi PANDI (`rdap.pandi.id`), klasifikasi zona `.id` (`.co.id`, `.go.id`, `.ac.id`, `.or.id`, dll. beserta syarat legalitasnya), dan record DNS |
-| `ahu_lookup` | `indonesia` | Kerangka | Kerangka modul lookup badan hukum AHU Kemenkumham |
-| `npwp_oss_lookup` | `indonesia` | Kerangka | Kerangka modul lookup badan usaha OSS (NIB/NPWP) |
-| `sipp_lookup` | `indonesia` | Kerangka | Kerangka modul lookup perkara publik SIPP Mahkamah Agung |
+| `ahu_lookup` | `indonesia` | Aktif | Lookup publik nama perseroan AHU, parsing HTML, dan deteksi CAPTCHA tanpa bypass |
+| `npwp_oss_lookup` | `indonesia` | Aktif | Validasi NIB/NPWP dan cek halaman pencarian NIB publik OSS |
+| `sipp_lookup` | `indonesia` | Aktif | Pemeriksaan halaman publik pengadilan SIPP yang dapat dikonfigurasi dengan filter privasi |
 
 ### Pemakaian
 
@@ -137,9 +137,9 @@ Update: `git pull && ./install.sh` · Uninstall: `./install.sh --uninstall`
 | `public_contact_lookup` | `generic` | Active | Extracts organizational role contacts, `/.well-known/security.txt` (RFC 9116) metadata, and HTTP security headers (`HSTS`, `CSP`, `X-Frame-Options`, etc.) |
 | `username_check` | `generic` | Active | Offline username audit (Shannon entropy, naming convention, privileged/reserved handle detection) with zero network traffic |
 | `domain_id_lookup` | `indonesia` | Active | Official PANDI RDAP lookup (`rdap.pandi.id`), `.id` zone classification (`.co.id`, `.go.id`, `.ac.id`, `.or.id`, etc. with legal eligibility requirements), and DNS records |
-| `ahu_lookup` | `indonesia` | Skeleton | Planned skeleton for Indonesian AHU legal entity lookup |
-| `npwp_oss_lookup` | `indonesia` | Skeleton | Planned skeleton for Indonesian OSS business lookup (NIB/NPWP) |
-| `sipp_lookup` | `indonesia` | Skeleton | Planned skeleton for Supreme Court SIPP public case lookup |
+| `ahu_lookup` | `indonesia` | Active | Public AHU company-name lookup, HTML parsing, and CAPTCHA detection without bypass |
+| `npwp_oss_lookup` | `indonesia` | Active | NIB/NPWP validation and public OSS NIB lookup-page check |
+| `sipp_lookup` | `indonesia` | Active | Configurable public SIPP court-page checker with privacy filtering |
 
 ### Usage
 

@@ -30,6 +30,9 @@ from erebyx.modules.indonesia.domain_id_lookup import (
     DomainIdLookupModule,
     _classify_id_zone,
 )
+from erebyx.modules.indonesia.ahu_lookup import AhuLookupModule
+from erebyx.modules.indonesia.npwp_oss_lookup import NpwpOssLookupModule
+from erebyx.modules.indonesia.sipp_lookup import SippLookupModule
 from erebyx.utils import output
 from erebyx.utils.dns_lookup import (
     DEFAULT_NAMESERVERS,
@@ -269,6 +272,42 @@ class ModuleValidationTests(unittest.TestCase):
         self.assertIn("Pemerintah", zone_id["kategori"])
         zone_en = _classify_id_zone("contoh.go.id", lang="en")
         self.assertIn("Government", zone_en["kategori"])
+
+    def test_indonesia_skeleton_modules_validate_inputs(self):
+        self.assertTrue(AhuLookupModule().validate_target("PT Contoh Indonesia"))
+        self.assertTrue(NpwpOssLookupModule().validate_target("1234567890123"))
+        self.assertTrue(NpwpOssLookupModule().validate_target("01.234.567.8-901.000"))
+        self.assertFalse(NpwpOssLookupModule().validate_target("example.com"))
+        self.assertTrue(SippLookupModule().validate_target("Budi Santoso"))
+
+    @patch("erebyx.modules.indonesia.ahu_lookup.HttpClient")
+    def test_ahu_lookup_parses_public_page_without_bypass(self, client_cls):
+        response = MagicMock()
+        response.text = "<html><body>PT Contoh Indonesia <div>reCAPTCHA</div></body></html>"
+        client_cls.return_value.get.return_value = response
+        result = AhuLookupModule().run("PT Contoh Indonesia")
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["status"], "found")
+        self.assertIn("ahu.go.id", result.source_urls[0])
+
+    @patch("erebyx.modules.indonesia.npwp_oss_lookup.HttpClient")
+    def test_oss_lookup_checks_public_page(self, client_cls):
+        response = MagicMock()
+        response.text = "public OSS page"
+        client_cls.return_value.get.return_value = response
+        result = NpwpOssLookupModule().run("1234567890123")
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["status"], "lookup_page_available")
+
+    @patch("erebyx.modules.indonesia.sipp_lookup.HttpClient")
+    def test_sipp_lookup_reports_reachable_court_page(self, client_cls):
+        response = MagicMock()
+        response.text = "SIPP Pengadilan Negeri"
+        client_cls.return_value.get.return_value = response
+        with patch.dict("os.environ", {"EREBYX_SIPP_COURTS": "https://example.test/"}):
+            result = SippLookupModule().run("Budi Santoso")
+        self.assertTrue(result.success)
+        self.assertEqual(result.data["pengadilan_dicek"][0]["status"], "reachable")
 
     def test_export_filename_cannot_escape_output_directory(self):
         with tempfile.TemporaryDirectory() as temp_dir:

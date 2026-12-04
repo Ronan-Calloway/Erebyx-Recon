@@ -1,31 +1,29 @@
-"""
-modules/indonesia/ahu_lookup.py
+"""Lookup nama perseroan pada layanan publik AHU."""
 
-Modul: cek status badan hukum (PT, Yayasan, Perkumpulan) lewat sistem
-AHU (Administrasi Hukum Umum) Kemenkumham — data publik soal legalitas
-suatu badan hukum di Indonesia.
+from html.parser import HTMLParser
+from urllib.parse import urlencode
 
-CATATAN PENTING:
-- ahu.go.id punya layanan publik "Pencarian Nama Perseroan" yang bisa
-  diakses tanpa login untuk cek ketersediaan/status nama PT
-- Perlu riset apakah ada endpoint JSON yang dipanggil di balik layar
-  (buka Network tab di browser pas search di ahu.go.id, biasanya web
-  modern manggil endpoint API internal yang bisa langsung dipanggil
-  tanpa perlu parse HTML)
-
-TODO implementasi:
-1. Inspeksi network request yang dipanggil halaman pencarian AHU
-2. Replikasi request itu (header, payload) di modul ini
-3. Parse response jadi struktur data yang konsisten
-"""
-
+import requests
 from erebyx.core.module_base import ModuleResult, OSINTModule
-from erebyx.i18n import t
+from erebyx.utils.http_client import HttpClient
+
+AHU_SEARCH_URL = "https://ahu.go.id/pencarian/profil-pt"
+
+
+class _TextParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        value = " ".join(data.split())
+        if value:
+            self.parts.append(value)
 
 
 class AhuLookupModule(OSINTModule):
     name = "ahu_lookup"
-    description = "Belum tersedia: lookup badan hukum AHU Kemenkumham"
+    description = "Lookup publik nama perseroan melalui AHU Kemenkumham"
     category = "indonesia"
     requires_api_key = False
 
@@ -35,17 +33,31 @@ class AhuLookupModule(OSINTModule):
         return len(candidate) >= 3 and "\n" not in candidate and "\r" not in candidate
 
     def run(self, target: str) -> ModuleResult:
-        # TODO: implementasi request ke endpoint AHU
+        name = target.strip()
+        if not self.validate_target(name):
+            return self._fail(target, "Nama badan hukum minimal 3 karakter dan tidak boleh mengandung newline")
+        url = f"{AHU_SEARCH_URL}?{urlencode({'tipe': 'perseroan', 'nama': name})}"
+        try:
+            response = HttpClient(rate_limit_seconds=1.0).get(url)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            return self._fail(target, f"AHU request failed: {exc}")
 
-        data = {
-            "nama_dicari": target,
-            "status": None,          # TODO: "terdaftar" / "tersedia" / dll
-            "nomor_sk": None,        # TODO
-            "tanggal_sk": None,      # TODO
-            "jenis_badan_hukum": None,  # TODO: PT / Yayasan / Perkumpulan
-        }
-
-        return self._fail(
-            target,
-            t("err.not_implemented", file="ahu_lookup.py"),
+        parser = _TextParser()
+        parser.feed(response.text)
+        text = " ".join(parser.parts)
+        captcha = "recaptcha" in response.text.lower() or "captcha" in response.text.lower()
+        result_status = "captcha_or_manual_verification" if captcha and name.lower() not in text.lower() else (
+            "found" if name.lower() in text.lower() else "no_match_or_results_not_public"
+        )
+        return self._success(
+            target=name,
+            data={
+                "nama_dicari": name,
+                "status": result_status,
+                "jenis_badan_hukum": "Perseroan Terbatas",
+                "hasil_teks": text[:4000],
+                "catatan": "AHU dapat meminta reCAPTCHA; modul tidak melakukan bypass CAPTCHA.",
+            },
+            source_urls=[url],
         )

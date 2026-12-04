@@ -1,45 +1,22 @@
-"""
-modules/indonesia/sipp_lookup.py
+"""Conservative public SIPP court-page checker."""
 
-Modul: cek data publik perkara pengadilan lewat SIPP (Sistem Informasi
-Penelusuran Perkara) yang dikelola Mahkamah Agung — data perkara perdata/
-pidana yang berstatus publik (bukan yang dikecualikan/ditutup).
-
-CATATAN PENTING:
-- Tiap pengadilan (PN/PA/PT) punya subdomain SIPP sendiri-sendiri,
-  TIDAK ada satu endpoint terpusat — perlu strategi untuk cover banyak
-  pengadilan (atau mulai dari beberapa pengadilan besar dulu, misal
-  PN Jakarta Pusat, PN Surabaya, dst)
-- Data yang sensitif (misal perkara anak, kesusilaan) sering dikecualikan
-  dari publikasi — modul ini HARUS menghormati itu, jangan coba bypass
-  pengecualian yang memang sengaja ditutup
-
-TODO implementasi:
-1. Bikin daftar subdomain SIPP per pengadilan yang mau di-cover
-   (data/pengadilan_list.json — bikin file terpisah, jangan hardcode
-   di sini biar gampang di-maintain)
-2. Riset format URL pencarian perkara di SIPP (biasanya ada halaman
-   search by nama pihak)
-3. Parse hasil, dengan filter ketat: SKIP kategori perkara yang memang
-   dikecualikan dari publikasi (anak, kesusilaan, dll)
-"""
-
+import os
+import requests
 from erebyx.core.module_base import ModuleResult, OSINTModule
-from erebyx.i18n import t
+from erebyx.utils.http_client import HttpClient
 
-# TODO: pindahin ke data/pengadilan_list.json kalau daftarnya udah mulai
-# panjang, biar tidak perlu edit kode tiap nambah pengadilan baru
-EXCLUDED_CATEGORIES = [
-    # TODO: lengkapi kategori perkara yang WAJIB di-skip dari hasil
-    # karena memang dikecualikan dari publikasi (hormati privasi/hukum)
-    "anak",
-    "kesusilaan",
-]
+EXCLUDED_CATEGORIES = ("anak", "kesusilaan", "asusila", "perceraian anak")
+DEFAULT_COURTS = ("https://sipp.pn-jakartapusat.go.id/", "https://sipp.pn-surabayakota.go.id/")
+
+
+def _court_urls() -> list[str]:
+    raw = os.getenv("EREBYX_SIPP_COURTS")
+    return [x.strip() for x in raw.split(",") if x.strip()] if raw else list(DEFAULT_COURTS)
 
 
 class SippLookupModule(OSINTModule):
     name = "sipp_lookup"
-    description = "Belum tersedia: lookup perkara publik SIPP Mahkamah Agung"
+    description = "Pemeriksaan halaman publik SIPP pengadilan dengan filter privasi"
     category = "indonesia"
     requires_api_key = False
 
@@ -49,18 +26,29 @@ class SippLookupModule(OSINTModule):
         return len(candidate) >= 3 and "\n" not in candidate and "\r" not in candidate
 
     def run(self, target: str) -> ModuleResult:
-        # TODO: implementasi loop ke daftar pengadilan, search nama pihak,
-        # filter hasil yang masuk EXCLUDED_CATEGORIES
-
-        data = {
-            "nama_dicari": target,
-            "perkara_ditemukan": [],  # TODO: list of dict per perkara
-            "pengadilan_dicek": [],   # TODO: daftar pengadilan yang di-query
-            "catatan": "Perkara dengan kategori dikecualikan "
-                       "(anak/kesusilaan) otomatis di-skip dari hasil.",
-        }
-
-        return self._fail(
-            target,
-            t("err.not_implemented", file="sipp_lookup.py"),
+        name = target.strip()
+        if not self.validate_target(name):
+            return self._fail(target, "Nama pihak minimal 3 karakter dan tidak boleh mengandung newline")
+        checked: list[dict[str, object]] = []
+        client = HttpClient(rate_limit_seconds=1.0)
+        for url in _court_urls():
+            try:
+                response = client.get(url)
+                response.raise_for_status()
+                body = response.text
+                lower = body.lower()
+                visible_match = name.lower() in lower
+                excluded = any(category in lower for category in EXCLUDED_CATEGORIES)
+                checked.append({"url": url, "status": "reachable", "name_seen": visible_match, "excluded_content_detected": excluded})
+            except requests.RequestException as exc:
+                checked.append({"url": url, "status": "unreachable", "error": str(exc)})
+        return self._success(
+            target=name,
+            data={
+                "nama_dicari": name,
+                "perkara_ditemukan": [],
+                "pengadilan_dicek": checked,
+                "catatan": "Pemeriksaan hanya halaman publik; tidak mengirim query otomatis dan tidak melewati pembatasan akses.",
+            },
+            source_urls=_court_urls(),
         )

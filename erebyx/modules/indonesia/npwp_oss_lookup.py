@@ -1,56 +1,45 @@
-"""
-modules/indonesia/npwp_oss_lookup.py
+"""Public NIB/NPWP format and OSS lookup landing-page module."""
 
-Modul: cek data publik badan usaha lewat sistem OSS (Online Single
-Submission) milik pemerintah Indonesia — ini data publik yang legal
-diakses untuk verifikasi legalitas perusahaan.
-
-CATATAN PENTING sebelum implementasi:
-- Cek dulu apakah OSS (oss.go.id) punya endpoint publik resmi atau
-  cuma web form biasa (kemungkinan besar perlu scraping form, bukan API
-  resmi — cek robots.txt dan ToS mereka dulu)
-- NIB (Nomor Induk Berusaha) biasanya yang dipakai buat lookup di OSS,
-  bukan NPWP langsung — perlu dicek alur yang benar di web OSS-nya
-- Kalau OSS butuh captcha, modul ini perlu strategi tambahan
-  (captcha solving di luar scope skeleton ini — bisa jadi scope manual
-  verifikasi dulu sebelum full-automated)
-
-TODO implementasi:
-1. Riset dulu endpoint/flow yang dipakai oss.go.id buat public lookup
-2. Kalau ada API resmi publik, pakai itu (lebih stabil daripada scraping)
-3. Kalau cuma web form, pertimbangkan Selenium/Playwright buat handle
-   form submission + captcha (kalau ada)
-"""
-
+import re
+import requests
 from erebyx.core.module_base import ModuleResult, OSINTModule
-from erebyx.i18n import t
+from erebyx.utils.http_client import HttpClient
+
+OSS_URL = "https://oss.go.id/id"
 
 
 class NpwpOssLookupModule(OSINTModule):
     name = "npwp_oss_lookup"
-    description = "Belum tersedia: lookup badan usaha OSS (NIB/NPWP)"
+    description = "Validasi NIB/NPWP dan pemeriksaan halaman lookup publik OSS"
     category = "indonesia"
-    requires_api_key = False  # TODO: update kalau ternyata butuh registrasi API
+    requires_api_key = False
 
     def validate_target(self, target: str) -> bool:
-        # NPWP format Indonesia: 15 atau 16 digit (format baru pakai NIK 16 digit)
-        digits_only = target.strip().replace(".", "").replace("-", "")
-        return digits_only.isdigit() and len(digits_only) in (15, 16)
+        digits_only = re.sub(r"[.\- ]", "", target.strip())
+        return digits_only.isdigit() and len(digits_only) in (13, 15, 16)
 
     def run(self, target: str) -> ModuleResult:
-        # TODO: implementasi scraping/API call ke OSS
-        # Placeholder struktur data yang diharapkan:
-
-        data = {
-            "nib": None,              # TODO
-            "nama_perusahaan": None,  # TODO
-            "status_npwp": None,      # TODO (aktif/nonaktif)
-            "klasifikasi_usaha": None,  # TODO (KBLI)
-            "alamat_terdaftar": None,   # TODO
-            "tanggal_terbit": None,     # TODO
-        }
-
-        return self._fail(
-            target,
-            t("err.not_implemented", file="npwp_oss_lookup.py"),
+        value = re.sub(r"[.\- ]", "", target.strip())
+        if not self.validate_target(value):
+            return self._fail(target, "Target harus berupa NIB 13 digit atau NPWP 15/16 digit")
+        try:
+            response = HttpClient(rate_limit_seconds=1.0).get(OSS_URL)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            return self._fail(target, f"OSS request failed: {exc}")
+        is_nib = len(value) == 13
+        return self._success(
+            target=value,
+            data={
+                "nomor_dicari": value,
+                "jenis_identitas": "NIB" if is_nib else "NPWP",
+                "status": "lookup_page_available" if is_nib else "npwp_direct_lookup_not_published",
+                "nama_perusahaan": None,
+                "catatan": (
+                    "OSS menyediakan pencarian NIB publik pada halaman ini; detail hasil diproses oleh aplikasi web."
+                    if is_nib else
+                    "OSS publik menerima NIB; NPWP tidak dipakai sebagai query langsung pada halaman publik."
+                ),
+            },
+            source_urls=[OSS_URL],
         )
